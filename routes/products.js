@@ -50,14 +50,23 @@ async function resolveCategoryFilter(value) {
 /**
  * Builds the MongoDB filter for a product query. Used by the public shop API
  * and (with publicOnly = false) by the admin product listing.
+ *
+ * Customers only ever see products whose store is approved, whose own status
+ * is active AND whose category is active. Deactivating a category therefore
+ * hides all of its products from the shop, search, cart and checkout without
+ * touching the products themselves.
  */
 export async function buildProductFilter(query, { publicOnly = true } = {}) {
   const filter = {};
 
   if (publicOnly) {
-    const approvedStoreIds = await stores.distinct("_id", { status: "approved" });
+    const [approvedStoreIds, activeCategoryIds] = await Promise.all([
+      stores.distinct("_id", { status: "approved" }),
+      categories.distinct("_id", { status: "active" }),
+    ]);
     filter.status = "active";
     filter.storeId = { $in: approvedStoreIds };
+    filter.categoryId = { $in: activeCategoryIds };
   } else if (typeof query.status === "string" && ["active", "inactive"].includes(query.status)) {
     filter.status = query.status;
   }
@@ -69,7 +78,7 @@ export async function buildProductFilter(query, { publicOnly = true } = {}) {
 
   if (typeof query.category === "string" && query.category.trim()) {
     const { category } = await resolveCategoryFilter(query.category);
-    if (!category) {
+    if (!category || (publicOnly && category.status !== "active")) {
       return { empty: true };
     }
     filter.categoryId = category._id;
@@ -219,7 +228,7 @@ router.get("/:id", async (req, res) => {
         },
         { $unwind: { path: "$category", preserveNullAndEmptyArrays: true } },
         { $unwind: { path: "$store", preserveNullAndEmptyArrays: true } },
-        { $match: { "store.status": "approved" } },
+        { $match: { "store.status": "approved", "category.status": "active" } },
         { $limit: 1 },
       ])
       .toArray();

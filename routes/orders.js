@@ -65,7 +65,6 @@ export function serializeOrder(order, { includeCustomer = false } = {}) {
 }
 
 async function attachCustomers(orderDocs) {
-  const userIds = [...new Set(orderDocs.map((order) => String(order.userId)))];
   const customerDocs = await users
     .find(
       { _id: { $in: orderDocs.map((order) => order.userId) } },
@@ -73,7 +72,6 @@ async function attachCustomers(orderDocs) {
     )
     .toArray();
   const customerMap = new Map(customerDocs.map((user) => [String(user._id), user]));
-  void userIds;
 
   return orderDocs.map((order) => ({
     ...order,

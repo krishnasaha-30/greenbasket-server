@@ -1,12 +1,8 @@
 import { Router } from "express";
 
-import { stores, users } from "../db.js";
+import { orders, stores, users } from "../db.js";
 import { verifyToken } from "../middleware/auth.js";
-import {
-  isRecord,
-  optionalString,
-  sendError,
-} from "../lib/validation.js";
+import { isRecord, optionalString, sendError } from "../lib/validation.js";
 
 const router = Router();
 
@@ -47,6 +43,85 @@ router.get("/", verifyToken, async (req, res) => {
   } catch (error) {
     console.error("Failed to load profile:", error);
     return sendError(res, 500, "Unable to load your profile right now.");
+  }
+});
+
+/** GET /api/me/overview — live statistics for the signed-in customer's dashboard. */
+router.get("/overview", verifyToken, async (req, res) => {
+  try {
+    const userId = req.user._id;
+
+    const [
+      totalOrders,
+      pendingOrders,
+      activeOrders,
+      completedOrders,
+      cancelledOrders,
+      spendingResult,
+      recentOrders,
+    ] = await Promise.all([
+      orders.countDocuments({ userId }),
+      orders.countDocuments({ userId, orderStatus: "pending" }),
+      orders.countDocuments({
+        userId,
+        orderStatus: { $in: ["confirmed", "processing", "shipped"] },
+      }),
+      orders.countDocuments({ userId, orderStatus: "delivered" }),
+      orders.countDocuments({ userId, orderStatus: "cancelled" }),
+      orders
+        .aggregate([
+          { $match: { userId, paymentStatus: "paid" } },
+          {
+            $group: {
+              _id: null,
+              total: { $sum: "$totalAmount" },
+              orders: { $sum: 1 },
+            },
+          },
+        ])
+        .toArray(),
+      orders
+        .find(
+          { userId },
+          {
+            projection: {
+              orderNumber: 1,
+              orderStatus: 1,
+              paymentStatus: 1,
+              totalAmount: 1,
+              items: 1,
+              createdAt: 1,
+            },
+          },
+        )
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .toArray(),
+    ]);
+
+    return res.json({
+      stats: {
+        totalOrders,
+        pendingOrders,
+        activeOrders,
+        completedOrders,
+        cancelledOrders,
+        totalSpent: Math.round((spendingResult[0]?.total ?? 0) * 100) / 100,
+        pendingPayments: pendingOrders,
+      },
+      recentOrders: recentOrders.map((order) => ({
+        _id: order._id.toString(),
+        orderNumber: order.orderNumber,
+        orderStatus: order.orderStatus,
+        paymentStatus: order.paymentStatus,
+        totalAmount: order.totalAmount,
+        itemCount: (order.items || []).reduce((sum, item) => sum + (item.quantity || 0), 0),
+        createdAt: order.createdAt,
+      })),
+    });
+  } catch (error) {
+    console.error("Failed to load customer overview:", error);
+    return sendError(res, 500, "Unable to load your dashboard right now.");
   }
 });
 

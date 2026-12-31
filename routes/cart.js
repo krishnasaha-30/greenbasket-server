@@ -1,6 +1,6 @@
 import { Router } from "express";
 
-import { carts, products, stores } from "../db.js";
+import { carts, categories, products, stores } from "../db.js";
 import { requireCustomer, verifyToken } from "../middleware/auth.js";
 import { buildCartView } from "../lib/cart.js";
 import { MAX_QUANTITY_PER_ITEM } from "../lib/pricing.js";
@@ -59,6 +59,12 @@ router.post("/", async (req, res) => {
     }
 
     if (product.status !== "active") {
+      return sendError(res, 409, "This product is no longer available.");
+    }
+
+    const category = await categories.findOne({ _id: product.categoryId });
+
+    if (!category || category.status !== "active") {
       return sendError(res, 409, "This product is no longer available.");
     }
 
@@ -162,6 +168,12 @@ router.patch("/:productId", async (req, res) => {
     const product = await products.findOne({ _id: productId });
 
     if (!product || product.status !== "active") {
+      return sendError(res, 409, "This product is no longer available. Remove it from your cart.");
+    }
+
+    const category = await categories.findOne({ _id: product.categoryId });
+
+    if (!category || category.status !== "active") {
       return sendError(res, 409, "This product is no longer available. Remove it from your cart.");
     }
 

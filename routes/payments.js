@@ -26,6 +26,11 @@ const router = Router();
 
 const PAYMENT_FILTERS = ["pending", "paid", "failed", "cancelled"];
 
+// Stripe requires `expires_at` to be at least 30 minutes after the session is
+// created, so the request adds a one-minute buffer above the advertised
+// 30-minute payment window.
+const CHECKOUT_SESSION_TTL_SECONDS = 31 * 60;
+
 export function serializePayment(payment) {
   return {
     _id: payment._id.toString(),
@@ -113,7 +118,9 @@ router.post("/create-checkout-session", verifyToken, requireCustomer, async (req
 
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
-      payment_method_types: ["card"],
+      // Stripe's 2026-09-30 API version replaced `payment_method_types` with
+      // `allowed_payment_method_types` for Checkout Sessions.
+      allowed_payment_method_types: ["card"],
       line_items: buildStripeLineItems(order),
       customer_email: req.user.email || undefined,
       client_reference_id: order._id.toString(),
@@ -124,7 +131,7 @@ router.post("/create-checkout-session", verifyToken, requireCustomer, async (req
       },
       success_url: `${getClientUrl()}/payment/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${getClientUrl()}/payment/cancel?order_id=${order._id.toString()}`,
-      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      expires_at: Math.floor(Date.now() / 1000) + CHECKOUT_SESSION_TTL_SECONDS,
     });
 
     if (!session.url) {

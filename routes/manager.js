@@ -102,19 +102,23 @@ router.get("/analytics", async (req, res) => {
         .toArray(),
       orders.find({ storeId }).sort({ createdAt: -1 }).limit(5).toArray(),
       products
-        .find({ storeId })
+        .find(
+          { storeId },
+          {
+            projection: {
+              name: 1,
+              image: 1,
+              unit: 1,
+              stock: 1,
+              sold: 1,
+              status: 1,
+              effectivePrice: 1,
+              price: 1,
+            },
+          },
+        )
         .sort({ sold: -1, createdAt: -1 })
         .limit(5)
-        .projection({
-          name: 1,
-          image: 1,
-          unit: 1,
-          stock: 1,
-          sold: 1,
-          status: 1,
-          effectivePrice: 1,
-          price: 1,
-        })
         .toArray(),
     ]);
 
